@@ -56,7 +56,12 @@ void curl_setup_method(CURL *curl, const char *method, const char *body,
         (void)curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);
         (void)curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)body_len);
     }
-    else if (strcmp(method, "GET") != 0)
+    else if (strcmp(method, "HEAD") == 0)
+    {
+        /* As a custom method, curl would wait for a body that never comes. */
+        (void)curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
+    }
+    else if (strcmp(method, "GET") != 0 || body_len > 0)
     {
         (void)curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
         if (body_len > 0)

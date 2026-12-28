@@ -11,7 +11,7 @@
         if (t === 'basic') return { authType: 'basic', authUser: g('username'), authPass: g('password') };
         if (t === 'apikey') return { authType: 'apikey', apiKey: g('key'), apiVal: g('value'), apiLoc: (g('in') === 'query' ? 'Query' : 'Header') };
         if (t === 'noauth') return { authType: 'none' }; return null;
-    } function pmReq(item, folder) {
+    } function fileName(src) { return String((Array.isArray(src) ? src[0] : src) || 'file').split(/[\\/]/).pop(); } function pmReq(item, folder) {
         var r = item.request;
         if (typeof r === 'string') r = { method: 'GET', url: r }; var method = (r.method || 'GET').toUpperCase();
         var urlRaw = '', params = []; var u = r.url; if (typeof u === 'string') urlRaw = u; else if (u) {
@@ -25,7 +25,7 @@
             });
         } var headers = (r.header || []).filter(function (h) { return !h.disabled; }).map(function (h) {
             return { k: h.key || '', v: h.value || '' };
-        }); var bodyType = 'none', body = '', form = [{ k: '', v: '' }], gq = '', gv = ''; var b = r.body; if (b && b.mode) {
+        }); var bodyType = 'none', body = '', form = [{ k: '', v: '' }], gq = '', gv = '', multi = [], bin = null; var b = r.body; if (b && b.mode) {
             if (b.mode === 'raw') {
                 var lang = (b.options && b.options.raw && b.options.raw.language) || '';
                 body = b.raw || ''; var tr = body.trim(); bodyType = lang === 'json' ? 'json' : lang === 'xml' ? 'xml' : (tr.charAt(0) === '{' || tr.charAt(0) === '[' ? 'json' : 'text');
@@ -34,18 +34,20 @@
                     return !x.disabled;
                 }).map(function (x) { return { k: x.key || '', v: x.value || '' }; });
             } else if (b.mode === 'formdata') {
-                bodyType = 'form';
-                form = (b.formdata || []).filter(function (x) { return !x.disabled && x.type !== 'file'; }).map(function (x) {
-                    return { k: x.key || '', v: x.value || '' };
+                bodyType = 'multipart';
+                multi = (b.formdata || []).filter(function (x) { return !x.disabled; }).map(function (x) {
+                    return x.type === 'file' ? { k: x.key || '', v: '', file: fileName(x.src) } : { k: x.key || '', v: x.value || '' };
                 });
+            } else if (b.mode === 'file') {
+                bodyType = 'binary'; bin = { file: fileName(b.file && b.file.src) };
             } else if (b.mode === 'graphql') {
                 bodyType = 'graphql'; gq = (b.graphql && b.graphql.query) || '';
                 gv = (b.graphql && b.graphql.variables) || '';
             }
-        } if (!form.length) form = [{ k: '', v: '' }]; if (bodyType !== 'none') headers = headers.filter(function (h) {
+        } if (!form.length) form = [{ k: '', v: '' }]; if (bodyType !== 'none' && bodyType !== 'binary') headers = headers.filter(function (h) {
             return (h.k || '').toLowerCase() !== 'content-type';
         }); if (!headers.length) headers = [{ k: '', v: '' }]; var a = pmAuth(r.auth) || { authType: 'inherit' };
-        var e = { id: pid(), name: item.name || urlRaw || 'Request', folder: folder, method: method, url: urlRaw, bodyType: bodyType, body: body, gqlQuery: gq, gqlVars: gv, formGridData: form, paramsGridData: params.length ? params : [{ k: '', v: '' }], headersGridData: headers, authType: 'none', authToken: '', authUser: '', authPass: '', apiKey: '', apiVal: '', apiLoc: 'Header' };
+        var e = { id: pid(), name: item.name || urlRaw || 'Request', folder: folder, method: method, url: urlRaw, bodyType: bodyType, body: body, gqlQuery: gq, gqlVars: gv, formGridData: form, multipartGridData: multi.length ? multi : [{ k: '', v: '' }], binFile: bin, paramsGridData: params.length ? params : [{ k: '', v: '' }], headersGridData: headers, authType: 'none', authToken: '', authUser: '', authPass: '', apiKey: '', apiVal: '', apiLoc: 'Header' };
         for (var k in a) e[k] = a[k]; return e;
     } function parsePostman(obj) {
         var out = []; var coll = (obj.info && obj.info.name) ? obj.info.name : 'Imported';

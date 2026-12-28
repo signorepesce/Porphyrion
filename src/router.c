@@ -9,6 +9,7 @@
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
@@ -17,6 +18,8 @@
 
 #define SOCKET_TIMEOUT_SEC 30
 #define REQ_READ_CHUNK 16384
+#define PROXY_TIMEOUT_MS 60000L
+#define PROXY_TIMEOUT_MAX_MS 600000L
 
 static pthread_mutex_t g_save_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -29,6 +32,7 @@ static const struct
     {"/", "web/index.html", "text/html"},
     {"/index.html", "web/index.html", "text/html"},
     {"/css/style.css", "web/css/style.css", "text/css"},
+    {"/js/request.js", "web/js/request.js", "text/javascript"},
     {"/js/app.js", "web/js/app.js", "text/javascript"},
     {"/js/graph.js", "web/js/graph.js", "text/javascript"},
     {"/js/import.js", "web/js/import.js", "text/javascript"},
@@ -153,11 +157,7 @@ static int read_full_request(int sock, DynBuf *rb, HttpRequest *req)
 
 static void send_413(int sock)
 {
-    const char *resp = "HTTP/1.1 413 Payload Too Large\r\n"
-                       "Content-Type: application/json\r\n"
-                       "Content-Length: 27\r\n\r\n"
-                       "{\"error\":\"Payload too large\"}";
-    (void)send_all(sock, resp, strlen(resp));
+    send_text(sock, 413, "{\"error\":\"Payload too large\"}");
 }
 
 static void send_400(int sock, const char *msg)
@@ -166,6 +166,42 @@ static void send_400(int sock, const char *msg)
     char body[128];
     (void)snprintf(body, sizeof(body), "{\"error\":\"%s\"}", msg);
     send_text(sock, 400, body);
+}
+
+static long opt_value(const char *opts, const char *key, long def)
+{
+    assert(opts != NULL);
+    assert(key != NULL);
+    const char *p = strstr(opts, key);
+    return p ? strtol(p + strlen(key), NULL, 10) : def;
+}
+
+/* X-Proxy-Opts: "timeout=<ms>;follow=<0|1>;verify=<0|1>", every part optional.
+ * There is always a timeout, so a dead API cannot hold a worker for good. */
+static CallOpts parse_call_opts(const HttpRequest *req)
+{
+    assert(req != NULL);
+    char buf[128];
+    size_t len = 0;
+    const char *h = http_find_header(req, "X-Proxy-Opts", &len);
+    if (!h || len >= sizeof(buf))
+    {
+        len = 0;
+    }
+    if (len > 0)
+    {
+        memcpy(buf, h, len);
+    }
+    buf[len] = '\0';
+    CallOpts o;
+    o.timeout_ms = opt_value(buf, "timeout=", PROXY_TIMEOUT_MS);
+    if (o.timeout_ms < 1 || o.timeout_ms > PROXY_TIMEOUT_MAX_MS)
+    {
+        o.timeout_ms = PROXY_TIMEOUT_MAX_MS;
+    }
+    o.follow = opt_value(buf, "follow=", 1) != 0;
+    o.verify = opt_value(buf, "verify=", 1) != 0;
+    return o;
 }
 
 static void handle_proxy_route(WorkerCtx *ctx, int sock, const HttpRequest *req)
@@ -207,9 +243,10 @@ static void handle_proxy_route(WorkerCtx *ctx, int sock, const HttpRequest *req)
         send_400(sock, "Missing proxy URL");
         return;
     }
+    const CallOpts opts = parse_call_opts(req);
     perform_api_call(&ctx->call, sock, m->url, m->method,
                      req->body ? req->body : "",
-                     req->body ? req->body_len : 0, m->ct, m->headers);
+                     req->body ? req->body_len : 0, m->ct, m->headers, &opts);
 }
 
 static void handle_save_route(int sock, const HttpRequest *req)
