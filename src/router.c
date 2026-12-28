@@ -10,6 +10,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -154,7 +155,6 @@ static void send_413(int sock)
 {
     const char *resp = "HTTP/1.1 413 Payload Too Large\r\n"
                        "Content-Type: application/json\r\n"
-                       "Access-Control-Allow-Origin: *\r\n"
                        "Content-Length: 27\r\n\r\n"
                        "{\"error\":\"Payload too large\"}";
     (void)send_all(sock, resp, strlen(resp));
@@ -251,24 +251,54 @@ static void handle_save_route(int sock, const HttpRequest *req)
     send_text(sock, 200, "{\"status\":\"saved\"}");
 }
 
-static void handle_options(int sock)
+/* True for localhost or 127.0.0.1, with or without a port. */
+static int host_is_local(const char *host, size_t len)
 {
-    const char *pre = "HTTP/1.1 204 No Content\r\n"
-                      "Access-Control-Allow-Origin: *\r\n"
-                      "Access-Control-Allow-Methods: POST, GET, OPTIONS\r\n"
-                      "Access-Control-Allow-Headers: Content-Type, "
-                      "X-Proxy-URL, X-Proxy-Method, X-Proxy-CT, "
-                      "X-Proxy-Headers\r\n\r\n";
-    (void)send_all(sock, pre, strlen(pre));
+    static const char *const names[] = {"localhost", "127.0.0.1"};
+    assert(host != NULL);
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+    {
+        size_t n = strlen(names[i]);
+        if (len >= n && strncasecmp(host, names[i], n) == 0 &&
+            (len == n || host[n] == ':'))
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* There is no login, so only our own page may call us. The Host check stops
+ * DNS rebinding; the Origin check stops other sites. Non-browser clients such
+ * as curl send no Origin and are allowed. */
+static int request_is_trusted(const HttpRequest *req)
+{
+    assert(req != NULL);
+    static const char scheme[] = "http://";
+    const size_t scheme_len = sizeof(scheme) - 1;
+    size_t host_len = 0, origin_len = 0;
+    const char *host = http_find_header(req, "Host", &host_len);
+    const char *origin = http_find_header(req, "Origin", &origin_len);
+    if (!host || !host_is_local(host, host_len))
+    {
+        return 0;
+    }
+    if (!origin)
+    {
+        return 1;
+    }
+    return origin_len == scheme_len + host_len &&
+           strncasecmp(origin, scheme, scheme_len) == 0 &&
+           strncasecmp(origin + scheme_len, host, host_len) == 0;
 }
 
 static void route_request(WorkerCtx *ctx, int sock, const HttpRequest *req)
 {
     assert(ctx != NULL);
     assert(req != NULL);
-    if (strcmp(req->method, "OPTIONS") == 0)
+    if (!request_is_trusted(req))
     {
-        handle_options(sock);
+        send_text(sock, 403, "{\"error\":\"Forbidden origin or host\"}");
         return;
     }
     if (strncmp(req->path, "/stress/", 8) == 0)

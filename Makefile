@@ -68,7 +68,7 @@ clean:
 docker-run:
 	podman build --target builder -t $(IMAGE_NAME)-builder .
 	podman build -t $(IMAGE_NAME) .
-	podman run --rm -it -p $(PORT):$(PORT) $(IMAGE_NAME)
+	podman run --rm -it -p 127.0.0.1:$(PORT):$(PORT) $(IMAGE_NAME)
 	podman image prune -f
 
 docker-build:

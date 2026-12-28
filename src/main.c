@@ -155,7 +155,9 @@ int main(void)
 
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = INADDR_ANY;
+    /* No login, so never listen on the network. A container has to listen on
+     * all its interfaces; there the published port is limited to 127.0.0.1. */
+    addr.sin_addr.s_addr = htonl(in_container() ? INADDR_ANY : INADDR_LOOPBACK);
     addr.sin_port = htons(PORT);
 
     if (bind(server_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0)

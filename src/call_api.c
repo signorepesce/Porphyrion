@@ -96,8 +96,7 @@ static void send_502_init_fail(int sock)
     char hdr0[256];
     (void)snprintf(hdr0, sizeof(hdr0),
                    "HTTP/1.1 502 Bad Gateway\r\nContent-Type: "
-                   "application/json\r\nAccess-Control-Allow-Origin: "
-                   "*\r\nContent-Length: %zu\r\n\r\n",
+                   "application/json\r\nContent-Length: %zu\r\n\r\n",
                    strlen(msg));
     if (send_all(sock, hdr0, strlen(hdr0)) == 0)
     {
@@ -167,9 +166,6 @@ void perform_api_call(CallScratch *cs, int sock, const char *url,
         cs->hdr, sizeof(cs->hdr),
         "HTTP/1.1 200 OK\r\n"
         "Content-Type: application/octet-stream\r\n"
-        "Access-Control-Allow-Origin: *\r\n"
-        "Access-Control-Expose-Headers: "
-        "X-Proxy-Status,X-Resp-Headers,X-Resp-Size,X-Resp-Truncated\r\n"
         "X-Proxy-Status: %ld\r\n"
         "X-Resp-Headers: %s\r\n"
         "X-Resp-Size: %zu\r\n"

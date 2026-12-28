@@ -1,4 +1,6 @@
 const root = document.documentElement; const $ = id => document.getElementById(id); const $$ = sel => document.querySelectorAll(sel);
+// Escape every saved, imported or received value placed in an innerHTML template.
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const D = { darkToggle: $('darkToggle'), corsToggle: $('corsToggle'), hatsToggle: $('hatsToggle'), hatsBg: $('hatsBg'), savedList: $('savedList'), historyList: $('historyList'), tabBar: $('tabBar'), tabCollections: $('tab-collections'), tabHistory: $('tab-history'), reqName: $('reqName'), reqFolder: $('reqFolder'), method: $('method'), url: $('url'), authType: $('authType'), authToken: $('authToken'), authUser: $('authUser'), authPass: $('authPass'), apiKey: $('apiKey'), apiVal: $('apiVal'), apiLoc: $('apiLoc'), bearerSect: $('auth-bearer-sect'), basicSect: $('auth-basic-sect'), apikeySect: $('auth-apikey-sect'), body: $('body'), formGrid: $('formGrid'), paramsGrid: $('paramsGrid'), headersGrid: $('headersGrid'), sendBtn: $('sendBtn'), saveBtn: $('saveBtn'), gearBtn: $('gearBtn'), settingsPanel: $('settings-panel'), curlBtn: $('curlBtn'), resp: $('resp'), badge: $('badge'), timing: $('timing'), respSize: $('respSize'), pathIndicator: $('pathIndicator'), ctxMenu: $('ctxMenu'), modalOverlay: $('modalOverlay'), modalTitle: $('modalTitle'), modalInput: $('modalInput'), modalOk: $('modalOk'), modalCancel: $('modalCancel'), folderModal: $('folderModal'), fmPath: $('fmPath'), fmName: $('fmName'), fmAuthType: $('fmAuthType'), fmAuthToken: $('fmAuthToken'), fmAuthUser: $('fmAuthUser'), fmAuthPass: $('fmAuthPass'), fmApiKey: $('fmApiKey'), fmApiVal: $('fmApiVal'), fmApiLoc: $('fmApiLoc'), fmBearerSect: $('fm-auth-bearer'), fmBasicSect: $('fm-auth-basic'), fmApikeySect: $('fm-auth-apikey'), badgeParams: $('badge-params'), badgeHeaders: $('badge-headers'), reqTabs: $('reqTabs'), graphqlPane: $('graphqlPane'), gqlQuery: $('gqlQuery'), gqlVars: $('gqlVars'), respHeadersPane: $('respHeadersPane'), respHeadersTable: $('respHeadersTable'), respTabs: $('respTabs'), respCopyBtn: $('respCopyBtn'), envSelect: $('envSelect'), envEditor: $('envEditor'), addEnvBtn: $('addEnvBtn'), tests: $('tests'), respTestsPane: $('respTestsPane'), testsBadge: $('testsBadge'), oauth2Sect: $('auth-oauth2-sect'), };
 function applyTheme(dark) {
     root.setAttribute('data-theme', dark ? 'dark' : 'light'); if (D.darkToggle) D.darkToggle.checked = dark;
@@ -68,7 +70,7 @@ D.reqTabs.addEventListener('click', e => {
     const container = $(containerId);
     if (!container) return; container.innerHTML = ''; dataArray.forEach((row, idx) => {
         const rowEl = document.createElement('div');
-        rowEl.className = 'kv-row'; rowEl.innerHTML = `<input type="text" placeholder="Key" value="${row.k}" data-idx="${idx}" class="k-in"><input type="text" placeholder="Value" value="${row.v}" data-idx="${idx}" class="v-in"><div class="kv-del" data-idx="${idx}">&times;</div>`;
+        rowEl.className = 'kv-row'; rowEl.innerHTML = `<input type="text" placeholder="Key" value="${esc(row.k)}" data-idx="${idx}" class="k-in"><input type="text" placeholder="Value" value="${esc(row.v)}" data-idx="${idx}" class="v-in"><div class="kv-del" data-idx="${idx}">&times;</div>`;
         container.appendChild(rowEl);
     }); const addBtn = document.createElement('button'); addBtn.className = 'kv-add';
     addBtn.textContent = '+ Add Field'; addBtn.onclick = () => {
@@ -155,7 +157,8 @@ function renderSaved() {
             const group = document.createElement('div');
             group.className = 'folder-group'; group.style.paddingLeft = (depth * 10) + 'px'; const thisPath = folderPath ? (folderPath + '/' + name) : name;
             if (collapsedFolders.has(thisPath)) group.classList.add('collapsed'); const title = document.createElement('div');
-            title.className = 'folder-title'; title.innerHTML = `<div style="display:flex;align-items:center;flex:1">${FOLDER_SVG}<span>${name}</span></div><div onclick="event.stopPropagation();openFolderMeta('${thisPath.replace(/'/g, "\\'")}') " style="opacity:.5;padding:0 4px" title="Folder Auth">${GEAR_SVG}</div>`;
+            title.className = 'folder-title'; title.innerHTML = `<div style="display:flex;align-items:center;flex:1">${FOLDER_SVG}<span>${esc(name)}</span></div><div class="folder-gear" style="opacity:.5;padding:0 4px" title="Folder Auth">${GEAR_SVG}</div>`;
+            title.querySelector('.folder-gear').onclick = ev => { ev.stopPropagation(); openFolderMeta(thisPath); };
             title.onclick = () => {
                 group.classList.toggle('collapsed'); if (group.classList.contains('collapsed')) collapsedFolders.add(thisPath);
                 else collapsedFolders.delete(thisPath);
@@ -182,7 +185,7 @@ function renderSaved() {
             row.className = 's-item'; row.dataset.reqId = e.id; const activeTab = tabs.find(t => t.id === activeTabId);
             if (activeTab && activeTab.data.id === e.id) row.classList.add('active'); row.draggable = true;
             row.addEventListener('dragstart', ev => ev.dataTransfer.setData('text/plain', e.id));
-            row.innerHTML = `${FILE_SVG} <span class="s-method ${(e.method || '').toLowerCase()}">${e.method}</span><span class="s-name" title="${e.url}">${e.name || e.url}</span>`;
+            row.innerHTML = `${FILE_SVG} <span class="s-method ${esc(e.method).toLowerCase()}">${esc(e.method)}</span><span class="s-name" title="${esc(e.url)}">${esc(e.name || e.url)}</span>`;
             row.addEventListener('contextmenu', ev => {
                 ev.preventDefault(); showContextMenu(ev, 'request', e.id);
             }); row.addEventListener('click', () => createTab(e)); container.appendChild(row);
@@ -270,7 +273,7 @@ function createTab(data = null) {
                 e.preventDefault();
                 closeTab(t.id, e);
             }
-        }); tel.innerHTML = `<span class="s-method ${((t.data && t.data.method) || '').toLowerCase()}">${(t.data && t.data.method) || ''}</span><span class="tab-name">${t.name}</span><span class="tab-close" onclick="closeTab('${t.id}', event)">×</span>`;
+        }); tel.innerHTML = `<span class="s-method ${esc(t.data && t.data.method).toLowerCase()}">${esc(t.data && t.data.method)}</span><span class="tab-name">${esc(t.name)}</span><span class="tab-close" onclick="closeTab('${t.id}', event)">×</span>`;
         D.tabBar.appendChild(tel);
     }); const add = document.createElement('div'); add.className = 'tab-add';
     add.textContent = '+'; add.onclick = () => createTab(); D.tabBar.appendChild(add);
@@ -280,7 +283,7 @@ function createTab(data = null) {
     });
 } function updatePathIndicator(path) {
     if (!D.pathIndicator) return; const parts = (path || 'Uncategorized').split('/');
-    D.pathIndicator.innerHTML = '<div class="path-crumb">' + parts.map(p => `<span>${p}</span>`).join(' <span>&rsaquo;</span> ') + '</div>';
+    D.pathIndicator.innerHTML = '<div class="path-crumb">' + parts.map(p => `<span>${esc(p)}</span>`).join(' <span>&rsaquo;</span> ') + '</div>';
 } function resolveEnvVars(str) {
     if (!str || !currentEnv) return str; return str.replace(/\{\{(\w+)\}\}/g, (match, key) => {
         const v = currentEnv.vars.find(e => e.k === key);
@@ -322,6 +325,7 @@ async function oauthToken(o, params) {
     const verifier = b64url(crypto.getRandomValues(new Uint8Array(32))), state = b64url(crypto.getRandomValues(new Uint8Array(16)));
     const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
     const redirect = location.origin + '/oauth/callback'; const u = new URL(r(o.authUrl));
+    if (!/^https?:$/.test(u.protocol)) throw new Error('OAuth: Auth URL must be http or https');
     Object.entries({ response_type: 'code', client_id: r(o.clientId), redirect_uri: redirect, state, code_challenge: challenge, code_challenge_method: 'S256' }).forEach(([k, v]) => u.searchParams.set(k, v));
     if (o.scope) u.searchParams.set('scope', r(o.scope));
     const win = window.open(u.toString(), 'ph-oauth', 'width=520,height=680'); if (!win) throw new Error('OAuth: popup blocked');
@@ -455,10 +459,10 @@ async function doSend() {
     if (!hdrs) return; hdrs.split('\r\n').forEach(line => {
         if (!line.trim()) return; const colon = line.indexOf(':');
         if (colon === -1) {
-            const tr = document.createElement('tr'); tr.innerHTML = `<td colspan="2" style="font-weight:700;color:var(--yel)">${line}</td>`;
+            const tr = document.createElement('tr'); tr.innerHTML = `<td colspan="2" style="font-weight:700;color:var(--yel)">${esc(line)}</td>`;
             D.respHeadersTable.appendChild(tr);
         } else {
-            const tr = document.createElement('tr'); tr.innerHTML = `<td>${line.substring(0, colon).trim()}</td><td>${line.substring(colon + 1).trim()}</td>`;
+            const tr = document.createElement('tr'); tr.innerHTML = `<td>${esc(line.substring(0, colon).trim())}</td><td>${esc(line.substring(colon + 1).trim())}</td>`;
             D.respHeadersTable.appendChild(tr);
         }
     });
@@ -681,7 +685,7 @@ async function ctxDo(action) {
         return;
     } historyList.forEach(e => {
         const row = document.createElement('div'); row.className = 's-item';
-        row.innerHTML = `<span class="s-method ${(e.method || '').toLowerCase()}">${e.method}</span><span class="s-name" title="${e.url}">${e.url}</span>`;
+        row.innerHTML = `<span class="s-method ${esc(e.method).toLowerCase()}">${esc(e.method)}</span><span class="s-name" title="${esc(e.url)}">${esc(e.url)}</span>`;
         row.onclick = () => createTab(e); D.historyList.appendChild(row);
     });
 } function switchSidebar(showSaved) {
@@ -714,10 +718,10 @@ let environments = []; let currentEnv = null; function loadEnvs() {
     environments.forEach((env, ei) => {
         const block = document.createElement('div'); block.style.cssText = 'margin-bottom:.5rem;';
         const header = document.createElement('div'); header.style.cssText = 'display:flex;align-items:center;gap:4px;margin-bottom:4px;';
-        header.innerHTML = `<input class="kv-input" style="flex:1;font-weight:700;font-size:.72rem" value="${env.name}" data-ei="${ei}" data-field="name"><div class="kv-del" data-ei="${ei}" style="width:22px;height:22px;font-size:.65rem">&times;</div>`;
+        header.innerHTML = `<input class="kv-input" style="flex:1;font-weight:700;font-size:.72rem" value="${esc(env.name)}" data-ei="${ei}" data-field="name"><div class="kv-del" data-ei="${ei}" style="width:22px;height:22px;font-size:.65rem">&times;</div>`;
         block.appendChild(header); env.vars.forEach((v, vi) => {
             const row = document.createElement('div');
-            row.className = 'env-row'; row.innerHTML = `<input placeholder="key" value="${v.k}" data-ei="${ei}" data-vi="${vi}" data-field="k"><input placeholder="value" value="${v.v}" data-ei="${ei}" data-vi="${vi}" data-field="v"><div class="kv-del" data-ei="${ei}" data-vi="${vi}" data-field="del-var">&times;</div>`;
+            row.className = 'env-row'; row.innerHTML = `<input placeholder="key" value="${esc(v.k)}" data-ei="${ei}" data-vi="${vi}" data-field="k"><input placeholder="value" value="${esc(v.v)}" data-ei="${ei}" data-vi="${vi}" data-field="v"><div class="kv-del" data-ei="${ei}" data-vi="${vi}" data-field="del-var">&times;</div>`;
             block.appendChild(row);
         }); const addVar = document.createElement('button'); addVar.className = 'kv-add';
         addVar.style.cssText = 'font-size:.6rem;padding:.2rem;'; addVar.textContent = '+ Var';

@@ -23,6 +23,11 @@ void resolve_url_init(void)
     }
 }
 
+int in_container(void)
+{
+    return g_host_alias != NULL;
+}
+
 void resolve_url(const char *src, char *dst, size_t size)
 {
     assert(src != NULL);
