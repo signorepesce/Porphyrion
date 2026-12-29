@@ -42,7 +42,7 @@ SIZE=$("$ENGINE" images --format '{{.Size}}' "$IMAGE_NAME" 2>/dev/null | head -n
 VERSION=$(grep '^VERSION =' Makefile | cut -d '=' -f 2 | xargs)
 
 "$ENGINE" rm -f "$IMAGE_NAME" >/dev/null 2>&1 || true
-"$ENGINE" run --name "$IMAGE_NAME" --rm -d -p "$PORT:$PORT" \
+"$ENGINE" run --name "$IMAGE_NAME" --rm -d -p "127.0.0.1:$PORT:$PORT" \
     -v "$(pwd)/data:/data" -v "$(pwd)/web:/web:ro" "$IMAGE_NAME" >/dev/null
 
 echo "$SUM" > "$STAMP_FILE"

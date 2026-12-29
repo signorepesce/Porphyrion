@@ -22,6 +22,13 @@ typedef struct
     char hdr[CALL_HDR_SIZE];
 } CallScratch;
 
+typedef struct
+{
+    long timeout_ms;
+    int follow;
+    int verify;
+} CallOpts;
+
 int callscratch_init(CallScratch *cs);
 
 void callscratch_reset(CallScratch *cs);
@@ -31,6 +38,6 @@ void callscratch_free(CallScratch *cs);
 void perform_api_call(CallScratch *cs, int sock, const char *url,
                       const char *method, const char *post_body,
                       size_t post_body_len, const char *ct,
-                      char *headers_payload);
+                      char *headers_payload, const CallOpts *opts);
 
 #endif

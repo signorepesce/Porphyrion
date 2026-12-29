@@ -79,7 +79,7 @@ void send_text(int sock, int status, const char *body)
     (void)snprintf(
         hdr, sizeof(hdr),
         "HTTP/1.1 %d OK\r\nContent-Type: application/json\r\n"
-        "Access-Control-Allow-Origin: *\r\nContent-Length: %zu\r\n\r\n",
+        "Content-Length: %zu\r\n\r\n",
         status, strlen(body));
     if (send_all(sock, hdr, strlen(hdr)) == 0)
     {

@@ -1,4 +1,6 @@
 const root = document.documentElement; const $ = id => document.getElementById(id); const $$ = sel => document.querySelectorAll(sel);
+// Escape every saved, imported or received value placed in an innerHTML template.
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const D = { darkToggle: $('darkToggle'), corsToggle: $('corsToggle'), hatsToggle: $('hatsToggle'), hatsBg: $('hatsBg'), savedList: $('savedList'), historyList: $('historyList'), tabBar: $('tabBar'), tabCollections: $('tab-collections'), tabHistory: $('tab-history'), reqName: $('reqName'), reqFolder: $('reqFolder'), method: $('method'), url: $('url'), authType: $('authType'), authToken: $('authToken'), authUser: $('authUser'), authPass: $('authPass'), apiKey: $('apiKey'), apiVal: $('apiVal'), apiLoc: $('apiLoc'), bearerSect: $('auth-bearer-sect'), basicSect: $('auth-basic-sect'), apikeySect: $('auth-apikey-sect'), body: $('body'), formGrid: $('formGrid'), paramsGrid: $('paramsGrid'), headersGrid: $('headersGrid'), sendBtn: $('sendBtn'), saveBtn: $('saveBtn'), gearBtn: $('gearBtn'), settingsPanel: $('settings-panel'), curlBtn: $('curlBtn'), resp: $('resp'), badge: $('badge'), timing: $('timing'), respSize: $('respSize'), pathIndicator: $('pathIndicator'), ctxMenu: $('ctxMenu'), modalOverlay: $('modalOverlay'), modalTitle: $('modalTitle'), modalInput: $('modalInput'), modalOk: $('modalOk'), modalCancel: $('modalCancel'), folderModal: $('folderModal'), fmPath: $('fmPath'), fmName: $('fmName'), fmAuthType: $('fmAuthType'), fmAuthToken: $('fmAuthToken'), fmAuthUser: $('fmAuthUser'), fmAuthPass: $('fmAuthPass'), fmApiKey: $('fmApiKey'), fmApiVal: $('fmApiVal'), fmApiLoc: $('fmApiLoc'), fmBearerSect: $('fm-auth-bearer'), fmBasicSect: $('fm-auth-basic'), fmApikeySect: $('fm-auth-apikey'), badgeParams: $('badge-params'), badgeHeaders: $('badge-headers'), reqTabs: $('reqTabs'), graphqlPane: $('graphqlPane'), gqlQuery: $('gqlQuery'), gqlVars: $('gqlVars'), respHeadersPane: $('respHeadersPane'), respHeadersTable: $('respHeadersTable'), respTabs: $('respTabs'), respCopyBtn: $('respCopyBtn'), envSelect: $('envSelect'), envEditor: $('envEditor'), addEnvBtn: $('addEnvBtn'), tests: $('tests'), respTestsPane: $('respTestsPane'), testsBadge: $('testsBadge'), oauth2Sect: $('auth-oauth2-sect'), };
 function applyTheme(dark) {
     root.setAttribute('data-theme', dark ? 'dark' : 'light'); if (D.darkToggle) D.darkToggle.checked = dark;
@@ -48,8 +50,7 @@ function makeResizable(resizerId, panelId) {
     });
 } makeResizable('r1', 'panel-saved'); makeResizable('r2', 'panel-req');
 const BODY_PLACEHOLDERS = { none: '', form: 'key=value&key2=value2', json: '{\n  "key": "value"\n}', xml: '<?xml version="1.0"?>\n<root>\n  <key>value</key>\n</root>', text: 'Plain text...', toon: 'context:\n  task: example\nitems[2]{id,name}:\n  1,Alpha\n  2,Beta' };
-const BODY_CT = { form: 'application/x-www-form-urlencoded', json: 'application/json', xml: 'application/xml', text: 'text/plain', graphql: 'application/json', toon: 'text/toon' };
-let formGridData = [{ k: '', v: '' }]; let paramsGridData = [{ k: '', v: '' }]; let headersGridData = [{ k: '', v: '' }];
+let multipartGridData = [{ k: '', v: '' }], binFile = null; let formGridData = [{ k: '', v: '' }]; let paramsGridData = [{ k: '', v: '' }]; let headersGridData = [{ k: '', v: '' }];
 let bodyType = 'form'; function showAuthSections(val, bearer, basic, apikey, oauth2) {
     bearer.style.display = val === 'bearer' ? 'block' : 'none';
     basic.style.display = val === 'basic' ? 'block' : 'none'; apikey.style.display = val === 'apikey' ? 'block' : 'none';
@@ -64,12 +65,18 @@ D.reqTabs.addEventListener('click', e => {
     if (!tab) return; $$('.resp-tab').forEach(t => t.classList.toggle('active', t === tab));
     const rt = tab.dataset.rtab; D.resp.style.display = rt === 'body' ? '' : 'none';
     D.respHeadersPane.style.display = rt === 'headers' ? '' : 'none'; D.respTestsPane.style.display = rt === 'tests' ? '' : 'none';
-}); function renderGrid(containerId, dataArray) {
+    $('respTimingPane').style.display = rt === 'timing' ? '' : 'none'; $('respTools').classList.toggle('off', rt !== 'body');
+}); const gridData = id => ({ formGrid: formGridData, multipartGrid: multipartGridData, paramsGrid: paramsGridData, headersGrid: headersGridData })[id];
+function renderGrid(containerId, dataArray) {
     const container = $(containerId);
     if (!container) return; container.innerHTML = ''; dataArray.forEach((row, idx) => {
         const rowEl = document.createElement('div');
-        rowEl.className = 'kv-row'; rowEl.innerHTML = `<input type="text" placeholder="Key" value="${row.k}" data-idx="${idx}" class="k-in"><input type="text" placeholder="Value" value="${row.v}" data-idx="${idx}" class="v-in"><div class="kv-del" data-idx="${idx}">&times;</div>`;
-        container.appendChild(rowEl);
+        rowEl.className = 'kv-row'; rowEl.innerHTML = `<input type="text" placeholder="Key" value="${esc(row.k)}" data-idx="${idx}" class="k-in"><input type="text" placeholder="Value" value="${esc(row.v)}" data-idx="${idx}" class="v-in"><div class="kv-del" data-idx="${idx}">&times;</div>`;
+        if (containerId === 'multipartGrid') {
+            const v = rowEl.querySelector('.v-in'), b = document.createElement('button'); b.type = 'button'; b.className = 'curl-btn'; b.textContent = 'File';
+            b.title = row.file ? 'Choose another file' : 'Send a file in this field'; if (row.file) { v.value = 'File: ' + row.file; v.readOnly = true; }
+            b.onclick = () => pickFile(ref => { Object.assign(row, ref, { v: '' }); renderGrid(containerId, dataArray); }); v.after(b);
+        } container.appendChild(rowEl);
     }); const addBtn = document.createElement('button'); addBtn.className = 'kv-add';
     addBtn.textContent = '+ Add Field'; addBtn.onclick = () => {
         dataArray.push({ k: '', v: '' });
@@ -80,12 +87,12 @@ D.reqTabs.addEventListener('click', e => {
     D.badgeParams.style.display = pc ? 'inline' : 'none'; D.badgeParams.textContent = `(${pc})`;
     D.badgeHeaders.style.display = hc ? 'inline' : 'none'; D.badgeHeaders.textContent = `(${hc})`;
 } function initGrids() {
-    renderGrid('formGrid', formGridData); renderGrid('paramsGrid', paramsGridData);
+    renderGrid('formGrid', formGridData); renderGrid('multipartGrid', multipartGridData); renderGrid('paramsGrid', paramsGridData);
     renderGrid('headersGrid', headersGridData); updateBadges();
 } initGrids(); document.querySelector('.req-panes').addEventListener('input', e => {
     if (e.target.classList.contains('k-in') || e.target.classList.contains('v-in')) {
         const gridId = e.target.closest('.kv-grid').id;
-        const data = gridId === 'formGrid' ? formGridData : (gridId === 'paramsGrid' ? paramsGridData : headersGridData);
+        const data = gridData(gridId);
         if (e.target.classList.contains('k-in')) data[e.target.dataset.idx].k = e.target.value;
         if (e.target.classList.contains('v-in')) data[e.target.dataset.idx].v = e.target.value;
         updateBadges();
@@ -93,7 +100,7 @@ D.reqTabs.addEventListener('click', e => {
 }); document.querySelector('.req-panes').addEventListener('click', e => {
     const delBtn = e.target.closest('.kv-del');
     if (delBtn) {
-        const gridId = delBtn.closest('.kv-grid').id; const data = gridId === 'formGrid' ? formGridData : (gridId === 'paramsGrid' ? paramsGridData : headersGridData);
+        const gridId = delBtn.closest('.kv-grid').id; const data = gridData(gridId);
         data.splice(delBtn.dataset.idx, 1); renderGrid(gridId, data); updateBadges();
     }
 }); $('bodyTypes').addEventListener('click', e => {
@@ -155,7 +162,8 @@ function renderSaved() {
             const group = document.createElement('div');
             group.className = 'folder-group'; group.style.paddingLeft = (depth * 10) + 'px'; const thisPath = folderPath ? (folderPath + '/' + name) : name;
             if (collapsedFolders.has(thisPath)) group.classList.add('collapsed'); const title = document.createElement('div');
-            title.className = 'folder-title'; title.innerHTML = `<div style="display:flex;align-items:center;flex:1">${FOLDER_SVG}<span>${name}</span></div><div onclick="event.stopPropagation();openFolderMeta('${thisPath.replace(/'/g, "\\'")}') " style="opacity:.5;padding:0 4px" title="Folder Auth">${GEAR_SVG}</div>`;
+            title.className = 'folder-title'; title.innerHTML = `<div style="display:flex;align-items:center;flex:1">${FOLDER_SVG}<span>${esc(name)}</span></div><div class="folder-gear" style="opacity:.5;padding:0 4px" title="Folder Auth">${GEAR_SVG}</div>`;
+            title.querySelector('.folder-gear').onclick = ev => { ev.stopPropagation(); openFolderMeta(thisPath); };
             title.onclick = () => {
                 group.classList.toggle('collapsed'); if (group.classList.contains('collapsed')) collapsedFolders.add(thisPath);
                 else collapsedFolders.delete(thisPath);
@@ -182,7 +190,7 @@ function renderSaved() {
             row.className = 's-item'; row.dataset.reqId = e.id; const activeTab = tabs.find(t => t.id === activeTabId);
             if (activeTab && activeTab.data.id === e.id) row.classList.add('active'); row.draggable = true;
             row.addEventListener('dragstart', ev => ev.dataTransfer.setData('text/plain', e.id));
-            row.innerHTML = `${FILE_SVG} <span class="s-method ${(e.method || '').toLowerCase()}">${e.method}</span><span class="s-name" title="${e.url}">${e.name || e.url}</span>`;
+            row.innerHTML = `${FILE_SVG} <span class="s-method ${esc(e.method).toLowerCase()}">${esc(e.method)}</span><span class="s-name" title="${esc(e.url)}">${esc(e.name || e.url)}</span>`;
             row.addEventListener('contextmenu', ev => {
                 ev.preventDefault(); showContextMenu(ev, 'request', e.id);
             }); row.addEventListener('click', () => createTab(e)); container.appendChild(row);
@@ -210,11 +218,8 @@ function renderSaved() {
         }
     }); renderNode(tree, el, 0, '');
 } loadSaved(); function doSave() {
-    const name = D.reqName.value.trim() || 'Untitled';
-    const folder = D.reqFolder.value.trim() || 'Uncategorized'; const url = D.url.value.trim();
-    const method = D.method.value; if (!url) return; const entry = { id: Math.random().toString(36).substr(2, 9), name, folder, method, url, authType: D.authType.value, authToken: D.authToken.value.trim(), authUser: D.authUser.value.trim(), authPass: D.authPass.value.trim(), apiKey: D.apiKey.value.trim(), apiVal: D.apiVal.value.trim(), apiLoc: D.apiLoc.value, bodyType, body: D.body.value.trim(), gqlQuery: D.gqlQuery.value, gqlVars: D.gqlVars.value, tests: D.tests.value, oauth: readOauth(), };
-    if (bodyType === 'form') entry.formGridData = JSON.parse(JSON.stringify(formGridData));
-    entry.paramsGridData = JSON.parse(JSON.stringify(paramsGridData)); entry.headersGridData = JSON.parse(JSON.stringify(headersGridData));
+    const entry = readEntry(Math.random().toString(36).substr(2, 9)); entry.name = entry.name.trim() || 'Untitled'; entry.folder = entry.folder.trim() || 'Uncategorized'; entry.url = entry.url.trim();
+    const { url, method, folder } = entry; if (!url) return;
     const activeTab = tabs.find(t => t.id === activeTabId); let idx = -1; if (activeTab && activeTab.data.id) idx = savedList.findIndex(e => e.id === activeTab.data.id);
     if (idx === -1) idx = savedList.findIndex(e => e.method === method && e.url === url && e.folder === folder);
     if (idx >= 0) { entry.id = savedList[idx].id; savedList[idx] = entry; } else {
@@ -230,38 +235,48 @@ function createTab(data = null) {
     activeTabId = id; const tab = tabs.find(t => t.id === id); if (tab) {
         loadTabState(tab.data);
         loadResponseState(tab.respState); highlightSidebarItem(tab.data.id);
-    } renderTabs();
+    } renderTabs(); updateSendBtn();
 } function closeTab(id, ev) {
     if (ev) ev.stopPropagation(); const idx = tabs.findIndex(t => t.id === id);
-    if (idx === -1) return; tabs.splice(idx, 1); if (activeTabId === id) {
+    if (idx === -1) return; if (tabs[idx].ctrl) tabs[idx].ctrl.abort(); tabs.splice(idx, 1); if (activeTabId === id) {
         if (tabs.length) switchTab(tabs[tabs.length - 1].id);
         else { activeTabId = null; createTab(); }
     } renderTabs();
+} function readEntry(id) {
+    return JSON.parse(JSON.stringify({ id, name: D.reqName.value, folder: D.reqFolder.value, method: D.method.value, url: D.url.value, authType: D.authType.value, authToken: D.authToken.value, authUser: D.authUser.value, authPass: D.authPass.value, apiKey: D.apiKey.value, apiVal: D.apiVal.value, apiLoc: D.apiLoc.value, bodyType, body: D.body.value, gqlQuery: D.gqlQuery.value, gqlVars: D.gqlVars.value, tests: D.tests.value, oauth: readOauth(), opts: { timeout: Number($('optTimeout').value) || 60, follow: $('optFollow').checked, verify: $('optVerify').checked }, binFile, formGridData, multipartGridData, paramsGridData, headersGridData }));
 } function saveCurrentTabState() {
     const tab = tabs.find(t => t.id === activeTabId);
-    if (!tab) return; tab.data = { id: tab.data.id, name: D.reqName.value, folder: D.reqFolder.value, method: D.method.value, url: D.url.value, authType: D.authType.value, authToken: D.authToken.value, authUser: D.authUser.value, authPass: D.authPass.value, apiKey: D.apiKey.value, apiVal: D.apiVal.value, apiLoc: D.apiLoc.value, bodyType, body: D.body.value, gqlQuery: D.gqlQuery.value, gqlVars: D.gqlVars.value, tests: D.tests.value, oauth: readOauth(), formGridData: JSON.parse(JSON.stringify(formGridData)), paramsGridData: JSON.parse(JSON.stringify(paramsGridData)), headersGridData: JSON.parse(JSON.stringify(headersGridData)) };
+    if (!tab) return; tab.data = readEntry(tab.data.id);
     tab.name = tab.data.name || 'Untitled';
 } function setBodyUI(type) {
     bodyType = type; D.formGrid.style.display = 'none';
-    D.body.style.display = 'none'; D.graphqlPane.style.display = 'none'; if (type === 'form') {
+    D.body.style.display = 'none'; D.graphqlPane.style.display = 'none'; $('multipartGrid').style.display = type === 'multipart' ? '' : 'none'; $('binaryPane').style.display = type === 'binary' ? '' : 'none'; if (type === 'form') {
         D.formGrid.style.display = '';
-    } else if (type === 'graphql') { D.graphqlPane.style.display = ''; } else if (type !== 'none') {
+    } else if (type === 'graphql') { D.graphqlPane.style.display = ''; } else if (!/^(none|multipart|binary)$/.test(type)) {
         D.body.style.display = '';
         D.body.placeholder = BODY_PLACEHOLDERS[type] || '';
     }
 } function loadTabState(d) {
     D.reqName.value = d.name || '';
-    D.reqFolder.value = d.folder || 'Uncategorized'; D.method.value = d.method || 'GET'; D.url.value = d.url || '';
+    D.reqFolder.value = d.folder || 'Uncategorized'; setMethod(d.method || 'GET'); D.url.value = d.url || '';
     D.authType.value = d.authType || 'none'; D.authToken.value = d.authToken || ''; D.authUser.value = d.authUser || '';
     D.authPass.value = d.authPass || ''; D.apiKey.value = d.apiKey || ''; D.apiVal.value = d.apiVal || '';
     D.apiLoc.value = (d.apiLoc || 'header').toLowerCase(); writeOauth(d.oauth); D.authType.dispatchEvent(new Event('change'));
     D.tests.value = d.tests || ''; D.body.value = d.body || ''; D.gqlQuery.value = d.gqlQuery || ''; D.gqlVars.value = d.gqlVars || '';
     $$('.bt').forEach(b => b.classList.toggle('active', b.dataset.type === (d.bodyType || 'none')));
+    const o = reqOpts(d); $('optTimeout').value = o.timeout; $('optFollow').checked = o.follow; $('optVerify').checked = o.verify;
+    binFile = d.binFile || null; showBinFile(); multipartGridData = d.multipartGridData ? JSON.parse(JSON.stringify(d.multipartGridData)) : [{ k: '', v: '' }];
     setBodyUI(d.bodyType || 'none'); formGridData = d.formGridData ? JSON.parse(JSON.stringify(d.formGridData)) : [{ k: '', v: '' }];
     paramsGridData = d.paramsGridData ? JSON.parse(JSON.stringify(d.paramsGridData)) : [{ k: '', v: '' }];
     headersGridData = d.headersGridData ? JSON.parse(JSON.stringify(d.headersGridData)) : [{ k: '', v: '' }];
     initGrids(); updatePathIndicator(d.folder); colorMethodSelect();
-} function renderTabs() {
+} function showBinFile() {
+    $('binName').textContent = !binFile ? 'No file chosen' : binFile.file + (files.has(binFile.fid) ? '' : ' (choose it again to send)');
+} $('binPick').onclick = () => pickFile(ref => { binFile = ref; showBinFile(); });
+function setMethod(m) {
+    if (![...D.method.options].some(o => o.value === m)) D.method.insertBefore(new Option(m, m), D.method.lastElementChild);
+    D.method.value = m; lastMethod = m;
+} let lastMethod = 'GET'; function renderTabs() {
     D.tabBar.innerHTML = '';
     tabs.forEach(t => {
         const tel = document.createElement('div'); tel.className = 'tab' + (t.id === activeTabId ? ' active' : '');
@@ -270,7 +285,7 @@ function createTab(data = null) {
                 e.preventDefault();
                 closeTab(t.id, e);
             }
-        }); tel.innerHTML = `<span class="s-method ${((t.data && t.data.method) || '').toLowerCase()}">${(t.data && t.data.method) || ''}</span><span class="tab-name">${t.name}</span><span class="tab-close" onclick="closeTab('${t.id}', event)">×</span>`;
+        }); tel.innerHTML = `<span class="s-method ${esc(t.data && t.data.method).toLowerCase()}">${esc(t.data && t.data.method)}</span><span class="tab-name">${esc(t.name)}</span><span class="tab-close" onclick="closeTab('${t.id}', event)">×</span>`;
         D.tabBar.appendChild(tel);
     }); const add = document.createElement('div'); add.className = 'tab-add';
     add.textContent = '+'; add.onclick = () => createTab(); D.tabBar.appendChild(add);
@@ -280,21 +295,16 @@ function createTab(data = null) {
     });
 } function updatePathIndicator(path) {
     if (!D.pathIndicator) return; const parts = (path || 'Uncategorized').split('/');
-    D.pathIndicator.innerHTML = '<div class="path-crumb">' + parts.map(p => `<span>${p}</span>`).join(' <span>&rsaquo;</span> ') + '</div>';
-} function resolveEnvVars(str) {
-    if (!str || !currentEnv) return str; return str.replace(/\{\{(\w+)\}\}/g, (match, key) => {
-        const v = currentEnv.vars.find(e => e.k === key);
-        return v ? v.v : match;
-    });
-} function formatSize(bytes) {
+    D.pathIndicator.innerHTML = '<div class="path-crumb">' + parts.map(p => `<span>${esc(p)}</span>`).join(' <span>&rsaquo;</span> ') + '</div>';
+} function resolveEnvVars(str) { return resolveVars(str, currentEnv && currentEnv.vars); } function formatSize(bytes) {
     if (bytes < 1024) return bytes + ' B';
     if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB'; return (bytes / 1048576).toFixed(2) + ' MB';
-} const b64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s || '')));
-const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-function proxyFetch(method, url, ct, headers, body) {
-    const ph = { 'X-Proxy-URL': b64(url), 'X-Proxy-Method': method, 'X-Proxy-CT': b64(ct) };
+} const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function proxyFetch(method, url, ct, headers, body, opts, signal) {
+    const o = opts || reqOpts({});
+    const ph = { 'X-Proxy-URL': b64(url), 'X-Proxy-Method': method, 'X-Proxy-CT': b64(ct), 'X-Proxy-Opts': `timeout=${o.timeout * 1000};follow=${+o.follow};verify=${+o.verify}` };
     if (headers.length) ph['X-Proxy-Headers'] = b64(headers.join('\n'));
-    return fetch('/proxy', { method: 'POST', headers: ph, body });
+    return fetch('/proxy', { method: 'POST', headers: ph, body, signal });
 } const OA = { grant: 'oaGrant', authUrl: 'oaAuthUrl', tokenUrl: 'oaTokenUrl', clientId: 'oaClientId', clientSecret: 'oaClientSecret', scope: 'oaScope', user: 'oaUser', pass: 'oaPass', accessToken: 'oaToken', refreshToken: 'oaRefresh', expiresAt: 'oaExpires' };
 function readOauth() {
     const o = {}; for (const k in OA) o[k] = $(OA[k]).value.trim(); return o;
@@ -322,6 +332,7 @@ async function oauthToken(o, params) {
     const verifier = b64url(crypto.getRandomValues(new Uint8Array(32))), state = b64url(crypto.getRandomValues(new Uint8Array(16)));
     const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
     const redirect = location.origin + '/oauth/callback'; const u = new URL(r(o.authUrl));
+    if (!/^https?:$/.test(u.protocol)) throw new Error('OAuth: Auth URL must be http or https');
     Object.entries({ response_type: 'code', client_id: r(o.clientId), redirect_uri: redirect, state, code_challenge: challenge, code_challenge_method: 'S256' }).forEach(([k, v]) => u.searchParams.set(k, v));
     if (o.scope) u.searchParams.set('scope', r(o.scope));
     const win = window.open(u.toString(), 'ph-oauth', 'width=520,height=680'); if (!win) throw new Error('OAuth: popup blocked');
@@ -351,90 +362,133 @@ async function oauthToken(o, params) {
     $('oaStatus').textContent = 'Requesting token...';
     try { oauthStored(await oauthEnsure(readOauth(), true)); } catch (e) { $('oaStatus').textContent = e.message; }
 };
-async function doSend() {
-    let url = D.url.value.trim(); const method = D.method.value;
-    const btn = D.sendBtn; if (!url) return; btn.disabled = true; btn.textContent = 'Sending...';
-    url = resolveEnvVars(url); let finalUrl = url; const urlParts = finalUrl.split('?'); const urlsp = new URLSearchParams(urlParts[1] || '');
-    let qsAdded = false; paramsGridData.forEach(r => {
-        if (r.k) {
-            urlsp.append(resolveEnvVars(r.k), resolveEnvVars(r.v));
-            qsAdded = true;
-        }
-    }); if (qsAdded || urlParts[1]) finalUrl = urlParts[0] + '?' + urlsp.toString();
-    let finalBody = ''; if (bodyType === 'form') {
-        const sp = new URLSearchParams(); formGridData.forEach(r => {
-            if (r.k) sp.append(resolveEnvVars(r.k), resolveEnvVars(r.v));
-        }); finalBody = sp.toString();
-    } else if (bodyType === 'graphql') {
-        const gqlObj = { query: resolveEnvVars(D.gqlQuery.value) };
-        try {
-            const v = D.gqlVars.value.trim(); if (v) gqlObj.variables = JSON.parse(resolveEnvVars(v));
-        } catch (e) { } finalBody = JSON.stringify(gqlObj);
+// Files chosen for upload live only in memory: rows and entries keep a name and an id into this map.
+const files = new Map();
+function pickFile(done) {
+    const i = document.createElement('input'); i.type = 'file';
+    i.onchange = () => {
+        const f = i.files[0]; if (!f) return;
+        const fid = Math.random().toString(36).slice(2, 11); files.set(fid, f); done({ file: f.name, fid });
+    }; i.click();
+}
+// Sends any entry, open in a tab or not, and returns a response state for loadResponseState().
+async function sendEntry(entry, { vars, signal, onOauth } = {}) {
+    if (entry.authType === 'oauth2') {
+        const before = entry.oauth || {}, o = await oauthEnsure(before, false);
+        if (o.accessToken !== before.accessToken && onOauth) onOauth(o);
+        entry = { ...entry, oauth: o }; if (signal) signal.throwIfAborted();
+    }
+    const req = await buildRequest(entry, vars, savedList, files), t0 = Date.now(); let r, status, respHeaders, phases = null, truncated = false;
+    if (D.corsToggle.checked) {
+        r = await proxyFetch(req.method, req.url, req.ct, req.headers, req.body, req.opts, signal);
+        if (r.status !== 200) throw new Error('Porphyrion server: ' + r.status + ' ' + (await r.text()));
+        status = parseInt(r.headers.get('X-Proxy-Status') || '0', 10); truncated = r.headers.get('X-Resp-Truncated') === '1';
+        try { respHeaders = atob(r.headers.get('X-Resp-Headers') || ''); } catch (e) { respHeaders = ''; }
+        phases = Object.fromEntries((r.headers.get('X-Resp-Timing') || '').split(';').filter(Boolean).map(p => { const [k, v] = p.split('='); return [k, Number(v)]; }));
     } else {
-        finalBody = resolveEnvVars(D.body.value.trim());
-    } const ct = bodyType === 'none' ? '' : ((BODY_CT[bodyType] || 'text/plain') + '; charset=utf-8');
-    const reqHeaders = [];
-    headersGridData.forEach(r => {
-        if (r.k) reqHeaders.push(resolveEnvVars(r.k) + ': ' + resolveEnvVars(r.v));
-    }); let at = D.authType.value; let authMeta = { authToken: D.authToken.value.trim(), authUser: D.authUser.value.trim(), authPass: D.authPass.value.trim(), apiKey: D.apiKey.value.trim(), apiVal: D.apiVal.value.trim(), apiLoc: D.apiLoc.value };
-    if (at === 'inherit') {
-        let curFolder = D.reqFolder.value || 'Uncategorized', found = null; while (curFolder) {
-            const m = savedList.find(e => e.isFolderMeta && e.path === curFolder);
-            if (m && m.authType && m.authType !== 'inherit' && m.authType !== 'none') { found = m; break; } const si = curFolder.lastIndexOf('/');
-            if (si === -1) break; curFolder = curFolder.substring(0, si);
-        } if (found) {
-            at = found.authType;
-            authMeta = found;
-        } else { at = 'none'; }
-    } let t0 = Date.now(); try {
-        if (at === 'bearer') {
-            reqHeaders.push('Authorization: Bearer ' + resolveEnvVars(authMeta.authToken));
-        } else if (at === 'basic') {
-            reqHeaders.push('Authorization: Basic ' + btoa(resolveEnvVars(authMeta.authUser) + ':' + resolveEnvVars(authMeta.authPass)));
-        } else if (at === 'apikey' && authMeta.apiKey) {
-            if ((authMeta.apiLoc || 'header').toLowerCase() === 'header') reqHeaders.push(resolveEnvVars(authMeta.apiKey) + ': ' + resolveEnvVars(authMeta.apiVal));
-            else finalUrl += (finalUrl.includes('?') ? '&' : '?') + encodeURIComponent(resolveEnvVars(authMeta.apiKey)) + '=' + encodeURIComponent(resolveEnvVars(authMeta.apiVal));
-        } else if (at === 'oauth2') {
-            const before = readOauth(); const o = await oauthEnsure(before, false);
-            if (o.accessToken !== before.accessToken) oauthStored(o);
-            reqHeaders.push('Authorization: Bearer ' + o.accessToken); t0 = Date.now();
-        } let s;
-        if (D.corsToggle.checked) {
-            const r = await proxyFetch(method, finalUrl, ct, reqHeaders, finalBody);
-            const text = await r.text(); const ms = (Date.now() - t0) + 'ms'; const status = parseInt(r.headers.get('X-Proxy-Status') || '0', 10);
-            const respSize = parseInt(r.headers.get('X-Resp-Size') || text.length, 10); const respHdrsB64 = r.headers.get('X-Resp-Headers') || '';
-            let respHeaders = ''; try { respHeaders = atob(respHdrsB64); } catch (e) { } const isJson = text.trim().startsWith('{') || text.trim().startsWith('[');
-            let badgeColor = 'var(--save)'; if (status >= 500) badgeColor = 'var(--red)'; else if (status >= 400) badgeColor = '#e67e22';
-            s = { text, isJson, badge: status || 'Error', timing: ms, color: badgeColor, size: respSize, respHeaders };
-        } else {
-            const init = { method }; if (reqHeaders.length) {
-                const hdrs = {}; reqHeaders.forEach(h => {
-                    const colon = h.indexOf(':');
-                    if (colon !== -1) hdrs[h.substring(0, colon).trim()] = h.substring(colon + 1).trim();
-                }); if (ct) hdrs['Content-Type'] = ct;
-                init.headers = hdrs;
-            } else if (ct) { init.headers = { 'Content-Type': ct }; } if (finalBody && method !== 'GET' && method !== 'HEAD') init.body = finalBody;
-            const r = await fetch(finalUrl, init); const text = await r.text(); const ms = (Date.now() - t0) + 'ms';
-            const status = r.status || 0; const respSize = text.length; let respHeadersArr = []; r.headers.forEach((val, key) => respHeadersArr.push(key + ': ' + val));
-            const respHeaders = respHeadersArr.join('\r\n'); const isJson = text.trim().startsWith('{') || text.trim().startsWith('[');
-            let badgeColor = 'var(--save)'; if (status >= 500) badgeColor = 'var(--red)'; else if (status >= 400) badgeColor = '#e67e22';
-            s = { text, isJson, badge: status || 'Error', timing: ms, color: badgeColor, size: respSize, respHeaders };
-        } s.tests = runAsserts(resolveEnvVars(D.tests.value), { status: parseInt(s.badge, 10) || 0, ms: parseInt(s.timing, 10), size: s.size, headers: s.respHeaders, body: s.text });
-        loadResponseState(s); const tab = tabs.find(t => t.id === activeTabId); if (tab) tab.respState = s;
-        addToHistory({ method, url: D.url.value.trim(), name: D.url.value.trim(), data: { method, url: D.url.value.trim(), body: finalBody, bodyType, authType: D.authType.value, authToken: D.authToken.value } });
+        const headers = req.headers.map(h => { const i = h.indexOf(':'); return [h.slice(0, i).trim(), h.slice(i + 1).trim()]; });
+        if (req.ct) headers.push(['Content-Type', req.ct]);
+        const limit = AbortSignal.timeout(req.opts.timeout * 1000);
+        r = await fetch(req.url, { method: req.method, headers, redirect: req.opts.follow ? 'follow' : 'manual', signal: signal ? AbortSignal.any([signal, limit]) : limit, body: /^(GET|HEAD)$/.test(req.method) ? undefined : req.body || undefined });
+        status = r.status; respHeaders = [...r.headers].map(([k, v]) => k + ': ' + v).join('\r\n');
+    }
+    const bytes = await r.arrayBuffer(), ms = Date.now() - t0;
+    const ctype = assertHeader(respHeaders, 'content-type') || '', mime = ctype.split(';')[0].trim().toLowerCase();
+    let dec; try { dec = new TextDecoder((ctype.match(/charset="?([^";\s]+)/i) || [])[1] || 'utf-8'); } catch (e) { dec = new TextDecoder(); }
+    const binary = !/^text\/|json|xml|javascript/.test(mime) && new Uint8Array(bytes, 0, Math.min(4096, bytes.byteLength)).includes(0);
+    const text = binary ? '' : dec.decode(bytes), t = text.trimStart();
+    return { status, badge: status || 'Error', text, isJson: t[0] === '{' || t[0] === '[', binary, mime, blob: new Blob([bytes], { type: mime }), url: req.url, timing: ms + 'ms', ms, size: bytes.byteLength, truncated, respHeaders, phases };
+}
+function updateSendBtn() {
+    const tab = tabs.find(t => t.id === activeTabId), busy = !!(tab && tab.ctrl);
+    D.sendBtn.textContent = busy ? 'Cancel' : 'Send'; D.sendBtn.classList.toggle('busy', busy);
+}
+async function doSend() {
+    const tab = tabs.find(t => t.id === activeTabId); if (!tab || tab.ctrl) return;
+    saveCurrentTabState(); if (!tab.data.url.trim()) return;
+    const entry = JSON.parse(JSON.stringify(tab.data)), vars = currentEnv ? JSON.parse(JSON.stringify(currentEnv.vars)) : [];
+    tab.ctrl = new AbortController(); updateSendBtn(); const t0 = Date.now(); let s, ok = false;
+    try {
+        s = await sendEntry(entry, { vars, signal: tab.ctrl.signal, onOauth: o => { if (tab.id === activeTabId) oauthStored(o); else tab.data.oauth = o; } });
+        s.tests = runAsserts(resolveVars(entry.tests, vars), { status: s.status, ms: s.ms, size: s.size, headers: s.respHeaders, body: s.text }); ok = true;
     } catch (e) {
-        loadResponseState({ text: (e.message.startsWith('OAuth') ? '' : 'Network Error: ') + e.message, isJson: false, badge: 'Failed', timing: (Date.now() - t0) + 'ms', color: 'var(--red)', size: 0, respHeaders: '' });
-    } btn.disabled = false; btn.textContent = 'Send';
-} function loadResponseState(s) {
-    if (!s || !s.badge) {
+        const cancelled = tab.ctrl.signal.aborted;
+        const text = cancelled ? 'Request cancelled.' : e.name === 'TimeoutError' ? 'Timed out.' : (e instanceof TypeError ? 'Network Error: ' : '') + e.message;
+        s = { text, isJson: false, badge: cancelled ? 'Cancelled' : 'Failed', timing: (Date.now() - t0) + 'ms', size: 0, respHeaders: '' };
+    }
+    // The user may have switched tabs meanwhile: the response belongs to the tab that sent it.
+    tab.ctrl = null; tab.respState = s; updateSendBtn(); if (tab.id === activeTabId) loadResponseState(s);
+    if (ok) addToHistory({ method: entry.method, url: entry.url.trim(), name: entry.url.trim(), data: { method: entry.method, url: entry.url.trim(), body: entry.body, bodyType: entry.bodyType, formGridData: entry.formGridData, authType: entry.authType, authToken: entry.authToken } });
+}
+let respView = 'pretty', shownResp = null, blobUrl = '';
+function loadResponseState(s) {
+    shownResp = s && s.badge ? s : null; $('respTools').style.display = shownResp ? '' : 'none'; D.respSize.classList.toggle('cut', !!(s && s.truncated));
+    if (!shownResp) {
         D.resp.innerHTML = 'Prepare to call your API...';
-        D.resp.className = 'dim'; D.badge.textContent = ''; D.badge.className = ''; D.badge.style.background = '';
-        D.badge.style.color = ''; D.timing.textContent = ''; D.respSize.textContent = ''; D.respHeadersTable.innerHTML = '';
-        renderTests(null); return;
-    } renderTests(s.tests); D.badge.textContent = s.badge; const _code = parseInt(s.badge, 10); D.badge.className = !_code ? 'err' : (_code >= 500 ? 'err' : (_code >= 400 ? 'warn' : 'ok'));
-    D.badge.style.color = ''; D.badge.style.background = ''; D.timing.textContent = s.timing;
-    D.respSize.textContent = formatSize(s.size || 0); renderResponse(s.text, s.isJson); renderRespHeaders(s.respHeaders || '');
-} function renderTests(list) {
+        D.resp.className = 'dim'; D.badge.textContent = ''; D.badge.className = '';
+        D.timing.textContent = ''; D.respSize.textContent = ''; D.respHeadersTable.innerHTML = '';
+        renderTests(null); renderTiming(null); return;
+    } renderTests(s.tests); renderTiming(s.phases); D.badge.textContent = s.badge; const _code = parseInt(s.badge, 10); D.badge.className = !_code ? 'err' : (_code >= 500 ? 'err' : (_code >= 400 ? 'warn' : 'ok'));
+    D.timing.textContent = s.timing; D.respSize.textContent = formatSize(s.size || 0) + (s.truncated ? ' (cut off at the 32 MB limit)' : '');
+    renderRespHeaders(s.respHeaders || ''); renderResponse();
+}
+const canPreview = s => /^image\//.test(s.mime || '') || s.mime === 'text/html';
+function renderResponse() {
+    const s = shownResp; if (!s) return; if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = ''; }
+    D.resp.innerHTML = ''; D.resp.className = '';
+    // Images open in preview unless they are text (SVG); preview is only offered when it can show something.
+    const view = canPreview(s) ? (s.binary ? 'preview' : respView) : (respView === 'preview' ? 'pretty' : respView);
+    $$('#respViews .bt').forEach(b => { b.classList.toggle('active', b.dataset.view === view); b.style.display = b.dataset.view === 'preview' ? (canPreview(s) ? '' : 'none') : (s.binary ? 'none' : ''); });
+    if (view === 'preview' && s.mime === 'text/html') {
+        const f = document.createElement('iframe'); f.className = 'resp-frame'; f.title = 'HTML preview'; f.setAttribute('sandbox', ''); f.srcdoc = s.text; D.resp.appendChild(f);
+    } else if (view === 'preview') {
+        const i = document.createElement('img'); i.className = 'resp-img'; i.alt = 'Response image'; i.src = blobUrl = URL.createObjectURL(s.blob); D.resp.appendChild(i);
+    } else if (s.binary) D.resp.textContent = 'Binary response (' + (s.mime || 'unknown type') + '). Use Save to download it.';
+    else if (view === 'pretty' && s.isJson) {
+        try { renderJsonNode(JSON.parse(s.text), D.resp, true); } catch (e) { D.resp.textContent = s.text; }
+    } else D.resp.textContent = s.text;
+    findInResp(0);
+}
+$('respViews').addEventListener('click', e => { const b = e.target.closest('.bt'); if (b) { respView = b.dataset.view; renderResponse(); } });
+// Search highlights with the CSS Custom Highlight API, so the rendered response is never modified.
+let findHits = [], findAt = 0;
+function findInResp(step) {
+    const q = $('respFind').value.toLowerCase(), H = window.CSS && CSS.highlights; if (!H) return;
+    H.delete('ph-find'); H.delete('ph-find-cur');
+    if (!step) {
+        findHits = []; findAt = 0; const w = document.createTreeWalker(D.resp, NodeFilter.SHOW_TEXT);
+        while (q && findHits.length < 5000 && w.nextNode()) {
+            const t = w.currentNode.data.toLowerCase(); if (t.length !== w.currentNode.data.length) continue;
+            for (let i = t.indexOf(q); i >= 0 && findHits.length < 5000; i = t.indexOf(q, i + q.length)) {
+                const r = document.createRange(); r.setStart(w.currentNode, i); r.setEnd(w.currentNode, i + q.length); findHits.push(r);
+            }
+        }
+    } else if (findHits.length) findAt = (findAt + step + findHits.length) % findHits.length;
+    $('respFindCount').textContent = q ? (findHits.length ? (findAt + 1) + '/' + findHits.length + (findHits.length === 5000 ? '+' : '') : 'none') : '';
+    if (!findHits.length) return; const cur = findHits[findAt]; H.set('ph-find', new Highlight(...findHits)); const hc = new Highlight(cur); hc.priority = 1; H.set('ph-find-cur', hc);
+    for (let n = cur.startContainer.parentElement; n && n !== D.resp; n = n.parentElement) n.classList.remove('collapsed');
+    // The element that scrolls depends on the layout, so centre the match in every scrollable ancestor.
+    for (let n = D.resp; n && n !== document.body; n = n.parentElement) if (n.scrollHeight > n.clientHeight) n.scrollTop += cur.getBoundingClientRect().top - n.getBoundingClientRect().top - n.clientHeight / 2;
+}
+$('respFind').addEventListener('input', () => findInResp(0));
+$('respFind').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); findInResp(e.shiftKey ? -1 : 1); } });
+$('respSaveBtn').onclick = () => {
+    const s = shownResp; if (!s) return; const cd = (assertHeader(s.respHeaders, 'content-disposition') || '').match(/filename="?([^";]+)/i);
+    let name = cd ? cd[1] : (s.url || '').split('?')[0].replace(/\/+$/, '').split('/').pop() || 'response';
+    if (!/\.\w{1,5}$/.test(name) || !cd && /^https?:\/\/[^/]+$/.test((s.url || '').split('?')[0])) name += '.' + (s.isJson ? 'json' : ({ 'image/jpeg': 'jpg', 'image/svg+xml': 'svg', 'text/plain': 'txt' })[s.mime] || ((s.mime || '').split('/')[1] || (s.binary ? 'bin' : 'txt')).replace(/\W.*/, ''));
+    const u = URL.createObjectURL(s.blob || new Blob([s.text])), a = document.createElement('a'); a.href = u; a.download = name.replace(/[\\/:*?"<>|]/g, '_'); a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000);
+};
+function renderTiming(p) {
+    const box = $('respTimingPane'); box.innerHTML = ''; if (!p || !p.total) { box.innerHTML = '<span class="empty">No timing. It is measured for requests sent through the proxy.</span>'; return; }
+    // The server reports when each phase ended; show how long each one took.
+    const ready = Math.max(p.dns, p.connect, p.tls), rows = [['DNS lookup', p.dns], ['Connect', Math.max(0, p.connect - p.dns)], ['TLS handshake', p.tls ? p.tls - p.connect : 0], ['Waiting (first byte)', p.ttfb ? Math.max(0, p.ttfb - ready) : p.total - ready], ['Download', p.ttfb ? p.total - p.ttfb : 0], ['Total', p.total]];
+    rows.forEach(([n, us]) => {
+        const row = document.createElement('div'); row.className = 'tm-row'; row.innerHTML = '<span></span><span class="tm-bar"><i></i></span><b></b>';
+        row.children[0].textContent = n; row.querySelector('i').style.width = Math.max(0, us / p.total * 100) + '%'; row.children[2].textContent = (us / 1000).toFixed(1) + ' ms'; box.appendChild(row);
+    });
+    if (p.redirects) { const d = document.createElement('div'); d.className = 'lbl-sm mt-sm'; d.textContent = 'Includes ' + p.redirects + ' redirect(s).'; box.appendChild(d); }
+}
+function renderTests(list) {
     D.respTestsPane.innerHTML = ''; D.testsBadge.textContent = ''; D.testsBadge.className = '';
     if (!list || !list.length) { D.respTestsPane.innerHTML = '<span class="empty">No tests. Add assertions in the Tests tab.</span>'; return; }
     const ok = list.filter(t => t.pass).length; D.testsBadge.textContent = ok + '/' + list.length; D.testsBadge.className = ok === list.length ? 'ok' : 'bad';
@@ -444,21 +498,15 @@ async function doSend() {
         row.children[0].textContent = t.pass ? '✓' : '✗'; row.children[1].textContent = t.line; row.children[2].textContent = t.msg;
         D.respTestsPane.appendChild(row);
     });
-} function renderResponse(text, isJson) {
-    D.resp.innerHTML = ''; D.resp.className = ''; if (isJson) {
-        try {
-            renderJsonNode(JSON.parse(text), D.resp, true);
-        } catch (e) { D.resp.textContent = text; }
-    } else { D.resp.textContent = text; }
 } function renderRespHeaders(hdrs) {
     D.respHeadersTable.innerHTML = '';
     if (!hdrs) return; hdrs.split('\r\n').forEach(line => {
         if (!line.trim()) return; const colon = line.indexOf(':');
         if (colon === -1) {
-            const tr = document.createElement('tr'); tr.innerHTML = `<td colspan="2" style="font-weight:700;color:var(--yel)">${line}</td>`;
+            const tr = document.createElement('tr'); tr.innerHTML = `<td colspan="2" style="font-weight:700;color:var(--yel)">${esc(line)}</td>`;
             D.respHeadersTable.appendChild(tr);
         } else {
-            const tr = document.createElement('tr'); tr.innerHTML = `<td>${line.substring(0, colon).trim()}</td><td>${line.substring(colon + 1).trim()}</td>`;
+            const tr = document.createElement('tr'); tr.innerHTML = `<td>${esc(line.substring(0, colon).trim())}</td><td>${esc(line.substring(colon + 1).trim())}</td>`;
             D.respHeadersTable.appendChild(tr);
         }
     });
@@ -527,17 +575,21 @@ async function doSend() {
     } return out;
 } function parseCurl(text) {
     const t = curlTokens(String(text).trim());
-    let i = (t[0] && t[0].toLowerCase() === 'curl') ? 1 : 0; const r = { method: '', url: '', headers: [], body: '', user: null, get: false };
+    let i = (t[0] && t[0].toLowerCase() === 'curl') ? 1 : 0; const r = { method: '', url: '', headers: [], body: '', user: null, get: false, form: [], bin: null, opts: {} };
     const skip = { '-o': 1, '--output': 1, '-m': 1, '--max-time': 1, '--connect-timeout': 1 }; for (;
         i < t.length; i++) {
             const a = t[i]; if (a === '-X' || a === '--request') r.method = (t[++i] || '').toUpperCase();
-            else if (a === '-H' || a === '--header') r.headers.push(t[++i] || ''); else if (a === '-d' || a === '--data' || a === '--data-raw' || a === '--data-ascii' || a === '--data-binary' || a === '--data-urlencode') r.body += (r.body ? '&' : '') + (t[++i] || '');
+            else if (a === '-H' || a === '--header') r.headers.push(t[++i] || ''); else if (a === '-d' || a === '--data' || a === '--data-raw' || a === '--data-ascii' || (a === '--data-binary' && (t[i + 1] || '')[0] !== '@') || a === '--data-urlencode') r.body += (r.body ? '&' : '') + (t[++i] || '');
             else if (a === '-u' || a === '--user') r.user = t[++i] || ''; else if (a === '-b' || a === '--cookie') r.headers.push('Cookie: ' + (t[++i] || ''));
             else if (a === '-A' || a === '--user-agent') r.headers.push('User-Agent: ' + (t[++i] || ''));
             else if (a === '-e' || a === '--referer') r.headers.push('Referer: ' + (t[++i] || '')); else if (a === '--url') r.url = t[++i] || '';
-            else if (a === '-G' || a === '--get') r.get = true; else if (skip[a]) i++; else if (a[0] === '-') { }
+            else if (a === '-G' || a === '--get') r.get = true; else if (a === '-I' || a === '--head') r.method = r.method || 'HEAD'; else if (a === '-k' || a === '--insecure') r.opts.verify = false;
+            else if (a === '-F' || a === '--form' || a === '--form-string') {
+                const p = t[++i] || '', eq = p.indexOf('='), k = p.slice(0, eq), v = p.slice(eq + 1);
+                if (eq > 0) r.form.push(a !== '--form-string' && v[0] === '@' ? { k, v: '', file: v.slice(1).split(';')[0].split(/[\\/]/).pop() } : { k, v });
+            } else if (a === '--data-binary') r.bin = { file: (t[++i] || '').slice(1).split(/[\\/]/).pop() }; else if (skip[a]) i++; else if (a[0] === '-') { }
             else if (!r.url) r.url = a;
-    } if (!r.method) r.method = (r.body && !r.get) ? 'POST' : 'GET'; if (r.get && r.body) {
+    } if (!r.method) r.method = ((r.body || r.form.length || r.bin) && !r.get) ? 'POST' : 'GET'; if (r.get && r.body) {
         r.url += (r.url.includes('?') ? '&' : '?') + r.body;
         r.body = '';
     } let ct = '', authType = 'none', authToken = '', authUser = '', authPass = ''; const headersGridData = [];
@@ -576,38 +628,21 @@ async function doSend() {
             const tr = r.body.trim();
             bodyType = ct ? 'text' : (tr.startsWith('{') || tr.startsWith('[') ? 'json' : 'text'); body = r.body;
         }
-    } if (ct && bodyType === 'none') headersGridData.push({ k: 'Content-Type', v: ct }); if (!headersGridData.length) headersGridData.push({ k: '', v: '' });
+    } if (r.form.length) { bodyType = 'multipart'; ct = ''; } else if (r.bin) { bodyType = 'binary'; if (ct) headersGridData.push({ k: 'Content-Type', v: ct }); }
+    if (ct && bodyType === 'none') headersGridData.push({ k: 'Content-Type', v: ct }); if (!headersGridData.length) headersGridData.push({ k: '', v: '' });
     let name = 'Imported'; try {
         const u = new URL(r.url.replace(/\{\{[^}]*\}\}/g, 'x')); name = (u.pathname.split('/').filter(Boolean).pop()) || u.hostname;
     } catch (e) {
         const seg = r.url.split(/[\/?]/).filter(Boolean); name = seg.length ? seg[seg.length - 1] : 'Imported';
-    } return { name, folder: 'Uncategorized', method: r.method || 'GET', url: r.url, authType, authToken, authUser, authPass, apiKey: '', apiVal: '', apiLoc: 'header', bodyType, body, gqlQuery: '', gqlVars: '', formGridData, paramsGridData: [{ k: '', v: '' }], headersGridData };
+    } return { name, folder: 'Uncategorized', method: r.method || 'GET', url: r.url, authType, authToken, authUser, authPass, apiKey: '', apiVal: '', apiLoc: 'header', bodyType, body, gqlQuery: '', gqlVars: '', formGridData, multipartGridData: r.form.length ? r.form : [{ k: '', v: '' }], binFile: r.bin, opts: r.opts, paramsGridData: [{ k: '', v: '' }], headersGridData };
 } function importCurl(text) {
     if (!text || !/curl\b/i.test(text)) return false; try {
         createTab(parseCurl(text));
         return true;
     } catch (e) { console.error('cURL import failed', e); return false; }
 } function generateCurl() {
-    let url = resolveEnvVars(D.url.value.trim());
-    const method = D.method.value; if (!url) return ''; const parts = [`curl -X ${method}`]; parts.push(`'${url}'`);
-    headersGridData.forEach(r => {
-        if (r.k) parts.push(`-H '${resolveEnvVars(r.k)}: ${resolveEnvVars(r.v)}'`);
-    }); let at = D.authType.value; let authMeta = { authToken: D.authToken.value.trim(), authUser: D.authUser.value.trim(), authPass: D.authPass.value.trim(), apiKey: D.apiKey.value.trim(), apiVal: D.apiVal.value.trim(), apiLoc: D.apiLoc.value };
-    if (at === 'bearer') parts.push(`-H 'Authorization: Bearer ${resolveEnvVars(authMeta.authToken)}'`);
-    else if (at === 'basic') parts.push(`-H 'Authorization: Basic ${btoa(resolveEnvVars(authMeta.authUser) + ':' + resolveEnvVars(authMeta.authPass))}'`);
-    else if (at === 'apikey' && authMeta.apiKey) {
-        if (authMeta.apiLoc.toLowerCase() === 'header') parts.push(`-H '${resolveEnvVars(authMeta.apiKey)}: ${resolveEnvVars(authMeta.apiVal)}'`);
-    } else if (at === 'oauth2' && $('oaToken').value.trim()) parts.push(`-H 'Authorization: Bearer ${$('oaToken').value.trim()}'`); if (bodyType !== 'none') {
-        const ct = BODY_CT[bodyType] || 'text/plain'; parts.push(`-H 'Content-Type: ${ct}; charset=utf-8'`);
-        let bd = ''; if (bodyType === 'form') {
-            const sp = new URLSearchParams(); formGridData.forEach(r => {
-                if (r.k) sp.append(r.k, r.v);
-            }); bd = sp.toString();
-        } else if (bodyType === 'graphql') {
-            const g = { query: D.gqlQuery.value };
-            try { const v = D.gqlVars.value.trim(); if (v) g.variables = JSON.parse(v); } catch (e) { } bd = JSON.stringify(g);
-        } else bd = D.body.value.trim(); if (bd) parts.push(`-d '${bd.replace(/'/g, "'\\''")}'`);
-    } return parts.join(' \\\n  ');
+    saveCurrentTabState(); const tab = tabs.find(t => t.id === activeTabId);
+    return tab && tab.data.url.trim() ? toCurl(tab.data, currentEnv && currentEnv.vars, savedList) : '';
 } const ctxMenu = D.ctxMenu; let ctxTarget = null, ctxType = null;
 function showContextMenu(e, type, targetId) {
     e.stopPropagation(); ctxType = type; ctxTarget = targetId;
@@ -681,7 +716,7 @@ async function ctxDo(action) {
         return;
     } historyList.forEach(e => {
         const row = document.createElement('div'); row.className = 's-item';
-        row.innerHTML = `<span class="s-method ${(e.method || '').toLowerCase()}">${e.method}</span><span class="s-name" title="${e.url}">${e.url}</span>`;
+        row.innerHTML = `<span class="s-method ${esc(e.method).toLowerCase()}">${esc(e.method)}</span><span class="s-name" title="${esc(e.url)}">${esc(e.url)}</span>`;
         row.onclick = () => createTab(e); D.historyList.appendChild(row);
     });
 } function switchSidebar(showSaved) {
@@ -714,10 +749,10 @@ let environments = []; let currentEnv = null; function loadEnvs() {
     environments.forEach((env, ei) => {
         const block = document.createElement('div'); block.style.cssText = 'margin-bottom:.5rem;';
         const header = document.createElement('div'); header.style.cssText = 'display:flex;align-items:center;gap:4px;margin-bottom:4px;';
-        header.innerHTML = `<input class="kv-input" style="flex:1;font-weight:700;font-size:.72rem" value="${env.name}" data-ei="${ei}" data-field="name"><div class="kv-del" data-ei="${ei}" style="width:22px;height:22px;font-size:.65rem">&times;</div>`;
+        header.innerHTML = `<input class="kv-input" style="flex:1;font-weight:700;font-size:.72rem" value="${esc(env.name)}" data-ei="${ei}" data-field="name"><div class="kv-del" data-ei="${ei}" style="width:22px;height:22px;font-size:.65rem">&times;</div>`;
         block.appendChild(header); env.vars.forEach((v, vi) => {
             const row = document.createElement('div');
-            row.className = 'env-row'; row.innerHTML = `<input placeholder="key" value="${v.k}" data-ei="${ei}" data-vi="${vi}" data-field="k"><input placeholder="value" value="${v.v}" data-ei="${ei}" data-vi="${vi}" data-field="v"><div class="kv-del" data-ei="${ei}" data-vi="${vi}" data-field="del-var">&times;</div>`;
+            row.className = 'env-row'; row.innerHTML = `<input placeholder="key" value="${esc(v.k)}" data-ei="${ei}" data-vi="${vi}" data-field="k"><input placeholder="value" value="${esc(v.v)}" data-ei="${ei}" data-vi="${vi}" data-field="v"><div class="kv-del" data-ei="${ei}" data-vi="${vi}" data-field="del-var">&times;</div>`;
             block.appendChild(row);
         }); const addVar = document.createElement('button'); addVar.className = 'kv-add';
         addVar.style.cssText = 'font-size:.6rem;padding:.2rem;'; addVar.textContent = '+ Var';
@@ -763,7 +798,7 @@ let environments = []; let currentEnv = null; function loadEnvs() {
     HATS.forEach(h => {
         if (h.x > window.innerWidth) h.x = Math.random() * (window.innerWidth - h.w);
     });
-}); D.hatsToggle.onchange = e => applyHats(e.target.checked); D.sendBtn.onclick = doSend;
+}); D.hatsToggle.onchange = e => applyHats(e.target.checked); D.sendBtn.onclick = () => { const t = tabs.find(x => x.id === activeTabId); if (t && t.ctrl) t.ctrl.abort(); else doSend(); };
 D.saveBtn.onclick = doSave; D.curlBtn.onclick = () => {
     const cmd = generateCurl(); if (cmd) {
         navigator.clipboard.writeText(cmd).then(() => {
@@ -772,8 +807,8 @@ D.saveBtn.onclick = doSave; D.curlBtn.onclick = () => {
         });
     }
 }; D.respCopyBtn.onclick = () => {
-    const txt = D.resp.textContent || '';
-    if (!txt || D.resp.classList.contains('dim')) return; navigator.clipboard.writeText(txt).then(() => {
+    const txt = shownResp && shownResp.text;
+    if (!txt) return; navigator.clipboard.writeText(txt).then(() => {
         D.respCopyBtn.textContent = 'Copied!';
         setTimeout(() => D.respCopyBtn.textContent = 'Copy', 1400);
     });
@@ -795,4 +830,8 @@ D.saveBtn.onclick = doSave; D.curlBtn.onclick = () => {
         e.preventDefault();
         createTab();
     }
-}); D.method.addEventListener('change', colorMethodSelect); init();
+}); D.method.addEventListener('change', async () => {
+    if (D.method.value !== 'custom') { lastMethod = D.method.value; colorMethodSelect(); return; }
+    const prev = lastMethod; D.method.value = prev; const m = ((await showModal('Custom method:', 'prompt')) || '').trim().toUpperCase();
+    setMethod(/^[A-Z0-9!#$%&'*+.^_`|~-]{1,15}$/.test(m) && m !== 'CUSTOM' ? m : prev); colorMethodSelect();
+}); init();
